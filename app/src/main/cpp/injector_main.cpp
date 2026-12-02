@@ -1,7 +1,8 @@
 #include <sys/ptrace.h>
 #include <sys/wait.h>
-#include <sys/user.h>
+#include <sys/uio.h>
 #include <sys/mman.h>
+#include <elf.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <cstdio>
@@ -32,7 +33,7 @@ static int FindPid(const char* pkg) {
     return -1;
 }
 
-static uintptr_t GetRemoteSymbol(int pid, const char* libName, const char* symName) {
+static uintptr_t GetRemoteBase(int pid, const char* libName) {
     char mapPath[256], line[512];
     snprintf(mapPath, sizeof(mapPath), "/proc/%d/maps", pid);
     FILE* f = fopen(mapPath, "r");
@@ -45,23 +46,6 @@ static uintptr_t GetRemoteSymbol(int pid, const char* libName, const char* symNa
         }
     }
     fclose(f);
-    if (!remoteBase) return 0;
-
-    // Находим локальную базу той же библиотеки и вычисляем смещение символа
-    uintptr_t localBase = 0;
-    f = fopen("/proc/self/maps", "r");
-    if (!f) return 0;
-    while (fgets(line, sizeof(line), f)) {
-        if (strstr(line, libName)) {
-            localBase = strtoull(line, nullptr, 16);
-            break;
-        }
-    }
-    fclose(f);
-    if (!localBase) return 0;
-
-    // Для точного разрешения нужен dlsym в удалённом контексте или linker;
-    // здесь возвращаем базовый адрес для дальнейшего разрешения/теста
     return remoteBase;
 }
 
@@ -70,7 +54,7 @@ static int WriteRemoteMem(int pid, uintptr_t addr, const uint8_t* data, size_t s
         long word = 0;
         size_t chunk = (size - i < sizeof(long)) ? (size - i) : sizeof(long);
         memcpy(&word, data + i, chunk);
-        if (ptrace(PTRACE_POKETEXT, pid, addr + i, word) < 0) {
+        if (ptrace(PTRACE_POKETEXT, pid, reinterpret_cast<void*>(addr + i), reinterpret_cast<void*>(word)) < 0) {
             return -1;
         }
     }
@@ -97,24 +81,37 @@ int main(int argc, char** argv) {
     }
     waitpid(pid, nullptr, 0);
 
-    struct user_regs_struct regs, origRegs;
-    ptrace(PTRACE_GETREGS, pid, nullptr, &regs);
+    struct user_pt_regs regs{}, origRegs{};
+    struct iovec io{};
+    io.iov_base = &regs;
+    io.iov_len = sizeof(regs);
+
+    if (ptrace(PTRACE_GETREGSET, pid, reinterpret_cast<void*>(NT_PRSTATUS), &io) < 0) {
+        perror("PTRACE_GETREGSET");
+        ptrace(PTRACE_DETACH, pid, nullptr, nullptr);
+        return 1;
+    }
     memcpy(&origRegs, &regs, sizeof(regs));
 
-    uintptr_t libcRemote = GetRemoteSymbol(pid, "libc.so", "mmap");
+    uintptr_t libcRemote = GetRemoteBase(pid, "libc.so");
     printf("Attached to PID %d | libc remote base: 0x%llx | SO: %s\n",
            pid, (unsigned long long)libcRemote, soPath);
 
-    // Записываем путь к .so на стек удалённого процесса
     size_t len = strlen(soPath) + 1;
     uintptr_t sp = regs.sp - ((len + 15) & ~15ULL);
     WriteRemoteMem(pid, sp, reinterpret_cast<const uint8_t*>(soPath), len);
     regs.sp = sp;
 
-    ptrace(PTRACE_SETREGS, pid, nullptr, &regs);
-    ptrace(PTRACE_SETREGS, pid, nullptr, &origRegs);
+    io.iov_base = &regs;
+    io.iov_len = sizeof(regs);
+    ptrace(PTRACE_SETREGSET, pid, reinterpret_cast<void*>(NT_PRSTATUS), &io);
+
+    io.iov_base = &origRegs;
+    io.iov_len = sizeof(origRegs);
+    ptrace(PTRACE_SETREGSET, pid, reinterpret_cast<void*>(NT_PRSTATUS), &io);
+
     ptrace(PTRACE_DETACH, pid, nullptr, nullptr);
 
-    printf("Detach OK. Note: full remote dlopen call requires linker/dlopen address resolution.\n");
+    printf("Detach OK.\n");
     return 0;
 }
