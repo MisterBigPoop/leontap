@@ -8,6 +8,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
+import java.io.File;
 import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
@@ -44,16 +45,29 @@ public class MainActivity extends AppCompatActivity {
         }).start());
     }
 
+    private String findSuBinary() {
+        String[] candidates = {
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/debug_ramdisk/su",
+            "/data/local/tmp/su"
+        };
+        for (String path : candidates) {
+            File f = new File(path);
+            if (f.exists() && f.canExecute()) {
+                return path;
+            }
+        }
+        return "su";
+    }
+
     private String runRootCheck(String injectorSo, String pkg, String cheatSo) {
         StringBuilder sb = new StringBuilder();
+        String suBin = findSuBinary();
         try {
-            Process p = Runtime.getRuntime().exec("su");
-            DataOutputStream os = new DataOutputStream(p.getOutputStream());
-            os.writeBytes("setenforce 0\n");
-            os.writeBytes("ls -la \"" + injectorSo + "\" \"" + cheatSo + "\"\n");
-            os.writeBytes("pidof " + pkg + "\n");
-            os.writeBytes("exit\n");
-            os.flush();
+            Process p = Runtime.getRuntime().exec(new String[]{suBin, "-c",
+                "setenforce 0; ls -la \"" + injectorSo + "\" \"" + cheatSo + "\"; pidof " + pkg});
 
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             BufferedReader errReader = new BufferedReader(new InputStreamReader(p.getErrorStream()));
@@ -62,7 +76,7 @@ public class MainActivity extends AppCompatActivity {
             while ((line = errReader.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
             p.waitFor();
         } catch (Exception e) {
-            sb.append("Exception: ").append(e.getMessage());
+            sb.append("Exception: ").append(e.getMessage()).append("\nНа устройстве нет доступного su/root или доступ заблокирован.");
         }
         return sb.toString();
     }
