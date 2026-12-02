@@ -27,5 +27,7 @@ target_link_libraries(cheat
     ${gles-lib}
 )
 
-add_executable(injector injector_main.cpp)
+add_library(injector SHARED
+    injector_main.cpp
+)
 target_link_libraries(injector ${log-lib})
