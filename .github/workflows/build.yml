@@ -31,16 +31,16 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          gradle wrapper
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Copy native artifacts to jniLibs
         run: |
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp app/build/intermediates/cmake/debug/obj/arm64-v8a/libcheat.so app/src/main/jniLibs/arm64-v8a/libcheat.so
           cp app/build/intermediates/cmake/debug/obj/arm64-v8a/injector app/src/main/jniLibs/arm64-v8a/libinjector.so
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
