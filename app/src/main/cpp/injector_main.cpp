@@ -61,9 +61,9 @@ static int WriteRemoteMem(int pid, uintptr_t addr, const uint8_t* data, size_t s
     return 0;
 }
 
-int main(int argc, char** argv) {
+extern "C" int InjectorEntry(int argc, char** argv) {
     if (argc < 3) {
-        printf("Usage: injector <package_name> <so_path>\n");
+        printf("Usage: <package_name> <so_path>\n");
         return 1;
     }
     const char* pkg = argv[1];
