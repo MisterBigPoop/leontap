@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <cerrno>
 #include <string>
 #include <sstream>
 
@@ -18,18 +19,25 @@ static int FindPid(const char* pkg) {
     if (!dir) return -1;
     struct dirent* ent;
     char path[256], cmd[256];
+    size_t pkgLen = strlen(pkg);
+
     while ((ent = readdir(dir)) != nullptr) {
         int pid = atoi(ent->d_name);
         if (pid <= 0) continue;
+
         snprintf(path, sizeof(path), "/proc/%d/cmdline", pid);
-        FILE* f = fopen(path, "r");
-        if (f) {
-            if (fgets(cmd, sizeof(cmd), f) && strcmp(cmd, pkg) == 0) {
-                fclose(f);
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) continue;
+
+        memset(cmd, 0, sizeof(cmd));
+        ssize_t n = read(fd, cmd, sizeof(cmd) - 1);
+        close(fd);
+
+        if (n > 0) {
+            if (strcmp(cmd, pkg) == 0 || (static_cast<size_t>(n) >= pkgLen && strncmp(cmd, pkg, pkgLen) == 0 && (cmd[pkgLen] == '\0' || cmd[pkgLen] == ':'))) {
                 closedir(dir);
                 return pid;
             }
-            fclose(f);
         }
     }
     closedir(dir);
@@ -90,7 +98,10 @@ static std::string RunInjectorCore(const char* pkg, const char* soPath, std::ost
     memcpy(&origRegs, &regs, sizeof(regs));
 
     uintptr_t libcRemote = GetRemoteBase(pid, "libc.so");
-    out << "Attached to PID " << pid << " | libc base: 0x" << std::hex << libcRemote << std::dec << "\n";
+    uintptr_t il2cppRemote = GetRemoteBase(pid, "libil2cpp.so");
+    out << "Attached to PID " << pid
+        << " | libc: 0x" << std::hex << libcRemote
+        << " | il2cpp: 0x" << il2cppRemote << std::dec << "\n";
 
     size_t len = strlen(soPath) + 1;
     uintptr_t sp = regs.sp - ((len + 15) & ~15ULL);
