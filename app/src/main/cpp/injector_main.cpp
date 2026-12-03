@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <fcntl.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <sys/uio.h>
@@ -34,7 +35,10 @@ static int FindPid(const char* pkg) {
         close(fd);
 
         if (n > 0) {
-            if (strcmp(cmd, pkg) == 0 || (static_cast<size_t>(n) >= pkgLen && strncmp(cmd, pkg, pkgLen) == 0 && (cmd[pkgLen] == '\0' || cmd[pkgLen] == ':'))) {
+            if (strcmp(cmd, pkg) == 0 ||
+                (static_cast<size_t>(n) >= pkgLen &&
+                 strncmp(cmd, pkg, pkgLen) == 0 &&
+                 (cmd[pkgLen] == '\0' || cmd[pkgLen] == ':'))) {
                 closedir(dir);
                 return pid;
             }
