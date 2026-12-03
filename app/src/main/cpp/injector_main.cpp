@@ -6,7 +6,6 @@
 #include <sys/uio.h>
 #include <sys/mman.h>
 #include <elf.h>
-#include <dirent.h>
 #include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
@@ -15,39 +14,6 @@
 #include <cerrno>
 #include <string>
 #include <sstream>
-
-static int FindPid(const char* pkg) {
-    DIR* dir = opendir("/proc");
-    if (!dir) return -1;
-    struct dirent* ent;
-    char path[256], cmd[256];
-    size_t pkgLen = strlen(pkg);
-
-    while ((ent = readdir(dir)) != nullptr) {
-        int pid = atoi(ent->d_name);
-        if (pid <= 0) continue;
-
-        snprintf(path, sizeof(path), "/proc/%d/cmdline", pid);
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) continue;
-
-        memset(cmd, 0, sizeof(cmd));
-        ssize_t n = read(fd, cmd, sizeof(cmd) - 1);
-        close(fd);
-
-        if (n > 0) {
-            if (strcmp(cmd, pkg) == 0 ||
-                (static_cast<size_t>(n) >= pkgLen &&
-                 strncmp(cmd, pkg, pkgLen) == 0 &&
-                 (cmd[pkgLen] == '\0' || cmd[pkgLen] == ':'))) {
-                closedir(dir);
-                return pid;
-            }
-        }
-    }
-    closedir(dir);
-    return -1;
-}
 
 static uintptr_t GetRemoteBase(int pid, const char* libName) {
     char mapPath[256], line[512];
@@ -92,7 +58,7 @@ static int WriteRemoteMem(int pid, uintptr_t addr, const uint8_t* data, size_t s
     return 0;
 }
 
-static uintptr_t ResolveRemoteDlopen(int pid, const char* libName, uintptr_t remoteBase) {
+static uintptr_t ResolveRemoteDlopen(const char* libName, uintptr_t remoteBase) {
     uintptr_t localBase = GetLocalBase(libName);
     if (!localBase || !remoteBase) return 0;
 
@@ -111,11 +77,10 @@ static uintptr_t ResolveRemoteDlopen(int pid, const char* libName, uintptr_t rem
     return (offset > 0) ? (remoteBase + offset) : 0;
 }
 
-static std::string RunInjectorCore(const char* pkg, const char* soPath) {
+static std::string RunInjectorCore(int pid, const char* soPath) {
     std::ostringstream out;
-    int pid = FindPid(pkg);
     if (pid <= 0) {
-        out << "Process not found for " << pkg << "\n";
+        out << "Invalid PID: " << pid << "\n";
         return out.str();
     }
 
@@ -145,9 +110,9 @@ static std::string RunInjectorCore(const char* pkg, const char* soPath) {
 
     uintptr_t libcRemote = GetRemoteBase(pid, "libc.so");
     uintptr_t dlRemote = GetRemoteBase(pid, "libdl.so");
-    uintptr_t remoteDlopen = ResolveRemoteDlopen(pid, "libc.so", libcRemote);
+    uintptr_t remoteDlopen = ResolveRemoteDlopen("libc.so", libcRemote);
     if (!remoteDlopen && dlRemote) {
-        remoteDlopen = ResolveRemoteDlopen(pid, "libdl.so", dlRemote);
+        remoteDlopen = ResolveRemoteDlopen("libdl.so", dlRemote);
     }
 
     out << "PID: " << pid
@@ -156,6 +121,8 @@ static std::string RunInjectorCore(const char* pkg, const char* soPath) {
 
     if (!remoteDlopen) {
         out << "Failed to resolve remote dlopen.\n";
+        io.iov_base = &origRegs;
+        io.iov_len = sizeof(origRegs);
         ptrace(PTRACE_SETREGSET, pid, reinterpret_cast<void*>(NT_PRSTATUS), &io);
         ptrace(PTRACE_DETACH, pid, nullptr, nullptr);
         return out.str();
@@ -167,9 +134,9 @@ static std::string RunInjectorCore(const char* pkg, const char* soPath) {
         out << "WriteRemoteMem failed: " << strerror(errno) << "\n";
     } else {
         regs.sp = sp;
-        regs.regs[0] = sp;              // const char* filename
-        regs.regs[1] = RTLD_NOW;        // int flags
-        regs.regs[30] = 0;              // LR = 0 -> SIGSEGV при возврате для перехвата
+        regs.regs[0] = sp;
+        regs.regs[1] = RTLD_NOW;
+        regs.regs[30] = 0;
         regs.pc = remoteDlopen;
 
         io.iov_base = &regs;
@@ -197,20 +164,11 @@ static std::string RunInjectorCore(const char* pkg, const char* soPath) {
     return out.str();
 }
 
-extern "C" int InjectorEntry(int argc, char** argv) {
-    if (argc < 3) return 1;
-    std::string res = RunInjectorCore(argv[1], argv[2]);
-    printf("%s", res.c_str());
-    return 0;
-}
-
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_app_memreader_MainActivity_runInjector(
-        JNIEnv* env, jobject, jstring jPkg, jstring jSoPath) {
-    const char* pkg = env->GetStringUTFChars(jPkg, nullptr);
+        JNIEnv* env, jobject, jint pid, jstring jSoPath) {
     const char* soPath = env->GetStringUTFChars(jSoPath, nullptr);
-    std::string res = RunInjectorCore(pkg, soPath);
-    env->ReleaseStringUTFChars(jPkg, pkg);
+    std::string res = RunInjectorCore(static_cast<int>(pid), soPath);
     env->ReleaseStringUTFChars(jSoPath, soPath);
     return env->NewStringUTF(res.c_str());
 }
