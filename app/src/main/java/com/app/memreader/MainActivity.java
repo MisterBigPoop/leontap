@@ -55,6 +55,8 @@ public class MainActivity extends AppCompatActivity {
             "/system/xbin/su",
             "/sbin/su",
             "/debug_ramdisk/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/ap/bin/su",
             "/data/local/tmp/su"
         };
         for (String path : candidates) {
@@ -69,6 +71,7 @@ public class MainActivity extends AppCompatActivity {
     private String executeWithRoot(String cheatSo) {
         StringBuilder sb = new StringBuilder();
         String suBin = findSuBinary();
+        sb.append("Using su: ").append(suBin).append("\n");
         try {
             Process p = Runtime.getRuntime().exec(new String[]{suBin, "-c",
                 "setenforce 0; ps -A | grep -i standfade || echo 'NO_PROCESS'"});
