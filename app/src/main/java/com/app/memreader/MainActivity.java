@@ -7,7 +7,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import java.io.BufferedReader;
-import java.io.File;
+import java.io.DataOutputStream;
 import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
@@ -40,61 +40,39 @@ public class MainActivity extends AppCompatActivity {
         layout.addView(scroll);
         setContentView(layout);
 
-        String nativeDir = getApplicationInfo().nativeLibraryDir;
-        String cheatSoPath = nativeDir + "/libcheat.so";
+        String cheatSoPath = getApplicationInfo().nativeLibraryDir + "/libcheat.so";
 
         btnInject.setOnClickListener(v -> new Thread(() -> {
-            String output = executeWithRoot(cheatSoPath);
-            runOnUiThread(() -> logView.append("\n" + output));
+            String out = runRootAndInject(cheatSoPath);
+            runOnUiThread(() -> logView.append("\n" + out));
         }).start());
     }
 
-    private String findSuBinary() {
-        String[] candidates = {
-            "/system/bin/su",
-            "/system/xbin/su",
-            "/sbin/su",
-            "/debug_ramdisk/su",
-            "/data/adb/ksu/bin/su",
-            "/data/adb/ap/bin/su",
-            "/data/adb/magisk/su",
-            "/data/local/tmp/su"
-        };
-        for (String path : candidates) {
-            File f = new File(path);
-            if (f.exists()) {
-                return path;
-            }
-        }
-        return null;
-    }
-
-    private String executeWithRoot(String cheatSo) {
+    private String runRootAndInject(String cheatSoPath) {
         StringBuilder sb = new StringBuilder();
-        String suBin = findSuBinary();
-        sb.append("Detected su: ").append(suBin != null ? suBin : "NONE").append("\n");
-        sb.append("PATH: ").append(System.getenv("PATH")).append("\n");
-
-        String rootCmd = "setenforce 0; ps -A | grep -i standfade || echo 'NO_PROCESS'";
         try {
-            Process p;
-            if (suBin != null) {
-                p = Runtime.getRuntime().exec(new String[]{suBin, "-c", rootCmd});
-            } else {
-                p = Runtime.getRuntime().exec(new String[]{"/system/bin/sh", "-c", "su -c \"" + rootCmd + "\""});
-            }
+            Process p = Runtime.getRuntime().exec("su");
+            DataOutputStream os = new DataOutputStream(p.getOutputStream());
+            os.writeBytes("id\n");
+            os.writeBytes("setenforce 0\n");
+            os.writeBytes("ps -A | grep standfade\n");
+            os.writeBytes("exit\n");
+            os.flush();
 
-            BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            BufferedReader errReader = new BufferedReader(new InputStreamReader(p.getErrorStream()));
+            BufferedReader outR = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            BufferedReader errR = new BufferedReader(new InputStreamReader(p.getErrorStream()));
             String line;
-            while ((line = reader.readLine()) != null) sb.append(line).append("\n");
-            while ((line = errReader.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
+            while ((line = outR.readLine()) != null) sb.append(line).append("\n");
+            while ((line = errR.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
             p.waitFor();
-
-            String jniRes = runInjector("com.b3bl1.standfade", cheatSo);
-            sb.append(jniRes);
         } catch (Exception e) {
-            sb.append("Exception: ").append(e.getMessage());
+            sb.append("SU_EX: ").append(e.getMessage()).append("\n");
+        }
+
+        try {
+            sb.append(runInjector("com.b3bl1.standfade", cheatSoPath));
+        } catch (Exception e) {
+            sb.append("JNI_EX: ").append(e.getMessage()).append("\n");
         }
         return sb.toString();
     }
