@@ -8,6 +8,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
+import java.io.File;
 import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
@@ -16,7 +17,7 @@ public class MainActivity extends AppCompatActivity {
         System.loadLibrary("injector");
     }
 
-    public native String runInjector(String packageName, String cheatSoPath);
+    public native String runInjector(int pid, String cheatSoPath);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,29 +49,79 @@ public class MainActivity extends AppCompatActivity {
         }).start());
     }
 
+    private String findSu() {
+        String[] paths = {
+            "/adb/ksu/bin/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/ap/bin/su",
+            "/data/adb/magisk/su",
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/debug_ramdisk/su"
+        };
+        for (String p : paths) {
+            File f = new File(p);
+            if (f.exists()) return p;
+        }
+        return null;
+    }
+
+    private Process startSuProcess(String suPath) throws Exception {
+        if (suPath != null) {
+            return Runtime.getRuntime().exec(new String[]{suPath});
+        }
+        try {
+            return Runtime.getRuntime().exec("su");
+        } catch (Exception e) {
+            return Runtime.getRuntime().exec(new String[]{
+                "/system/bin/sh", "-c",
+                "for b in /data/adb/ksu/bin/su /data/adb/ap/bin/su /data/adb/magisk/su /system/bin/su /system/xbin/su /sbin/su; do [ -x \"$b\" ] && exec \"$b\"; done; exec su"
+            });
+        }
+    }
+
     private String runRootAndInject(String cheatSoPath) {
         StringBuilder sb = new StringBuilder();
+        int targetPid = -1;
+
         try {
-            Process p = Runtime.getRuntime().exec("su");
+            String suPath = findSu();
+            sb.append("su: ").append(suPath != null ? suPath : "auto").append("\n");
+
+            Process p = startSuProcess(suPath);
             DataOutputStream os = new DataOutputStream(p.getOutputStream());
             os.writeBytes("id\n");
             os.writeBytes("setenforce 0\n");
-            os.writeBytes("ps -A | grep standfade\n");
+            os.writeBytes("pidof com.b3bl1.standfade || ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $2}' | head -n 1\n");
             os.writeBytes("exit\n");
             os.flush();
 
             BufferedReader outR = new BufferedReader(new InputStreamReader(p.getInputStream()));
             BufferedReader errR = new BufferedReader(new InputStreamReader(p.getErrorStream()));
             String line;
-            while ((line = outR.readLine()) != null) sb.append(line).append("\n");
-            while ((line = errR.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
+            while ((line = outR.readLine()) != null) {
+                sb.append(line).append("\n");
+                String trimmed = line.trim();
+                if (trimmed.matches("\\d+")) {
+                    targetPid = Integer.parseInt(trimmed);
+                }
+            }
+            while ((line = errR.readLine()) != null) {
+                sb.append("ERR: ").append(line).append("\n");
+            }
             p.waitFor();
         } catch (Exception e) {
             sb.append("SU_EX: ").append(e.getMessage()).append("\n");
         }
 
+        if (targetPid <= 0) {
+            sb.append("PID not resolved from root shell.\n");
+            return sb.toString();
+        }
+
         try {
-            sb.append(runInjector("com.b3bl1.standfade", cheatSoPath));
+            sb.append(runInjector(targetPid, cheatSoPath));
         } catch (Exception e) {
             sb.append("JNI_EX: ").append(e.getMessage()).append("\n");
         }
