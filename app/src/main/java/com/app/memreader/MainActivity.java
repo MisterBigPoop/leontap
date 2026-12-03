@@ -7,11 +7,16 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import java.io.BufferedReader;
-import java.io.DataOutputStream;
 import java.io.File;
 import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
+
+    static {
+        System.loadLibrary("injector");
+    }
+
+    public native String runInjector(String packageName, String cheatSoPath);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,11 +41,10 @@ public class MainActivity extends AppCompatActivity {
         setContentView(layout);
 
         String nativeDir = getApplicationInfo().nativeLibraryDir;
-        String injectorPath = nativeDir + "/libinjector.so";
         String cheatSoPath = nativeDir + "/libcheat.so";
 
         btnInject.setOnClickListener(v -> new Thread(() -> {
-            String output = runRootCheck(injectorPath, "com.b3bl1.standfade", cheatSoPath);
+            String output = executeWithRoot(cheatSoPath);
             runOnUiThread(() -> logView.append("\n" + output));
         }).start());
     }
@@ -62,12 +66,12 @@ public class MainActivity extends AppCompatActivity {
         return "su";
     }
 
-    private String runRootCheck(String injectorSo, String pkg, String cheatSo) {
+    private String executeWithRoot(String cheatSo) {
         StringBuilder sb = new StringBuilder();
         String suBin = findSuBinary();
         try {
             Process p = Runtime.getRuntime().exec(new String[]{suBin, "-c",
-                "setenforce 0; ls -la \"" + injectorSo + "\" \"" + cheatSo + "\"; pidof " + pkg});
+                "setenforce 0; ps -A | grep -i standfade || echo 'NO_PROCESS'"});
 
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             BufferedReader errReader = new BufferedReader(new InputStreamReader(p.getErrorStream()));
@@ -75,8 +79,11 @@ public class MainActivity extends AppCompatActivity {
             while ((line = reader.readLine()) != null) sb.append(line).append("\n");
             while ((line = errReader.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
             p.waitFor();
+
+            String jniRes = runInjector("com.b3bl1.standfade", cheatSo);
+            sb.append(jniRes);
         } catch (Exception e) {
-            sb.append("Exception: ").append(e.getMessage()).append("\nНа устройстве нет доступного su/root или доступ заблокирован.");
+            sb.append("Exception: ").append(e.getMessage());
         }
         return sb.toString();
     }
