@@ -49,11 +49,8 @@ namespace Offsets {
     constexpr uintptr_t PMC_ViewMatrix = 0x70;
     constexpr uintptr_t PMC_ProjMatrix = 0xB0;
 
-    // RVA Transform.get_position(Transform _this, out Vector3 value) в libil2cpp.so
-    // Подставь актуальное смещение из дампа при необходимости
     constexpr uintptr_t Transform_GetPosition_Injected = 0x0;
 
-    // Смещения указателей на кости/трансформы внутри BipedMap (пример для arm64)
     constexpr uintptr_t Bone_Head = 0x18;
     constexpr uintptr_t Bone_Neck = 0x20;
     constexpr uintptr_t Bone_Spine = 0x28;
@@ -403,7 +400,7 @@ static void* ReaderLoop(void*) {
         g_State.players.swap(list);
         pthread_mutex_unlock(&g_State.mtx);
 
-        usleep(16000); // ~60 Hz
+        usleep(16000);
     }
     return nullptr;
 }
@@ -453,7 +450,7 @@ static void RenderOverlay() {
     DrawEspOverlay(localSnap, g_Width, g_Height);
 
     if (g_State.showMenu) {
-        ImGui::Begin("leontap Internal", &g_State.showMenu);
+        ImGui::Begin("Internal Cheat", &g_State.showMenu);
         ImGui::Checkbox("Box ESP", &g_State.espBoxes);
         ImGui::Checkbox("Skeleton ESP", &g_State.espSkeleton);
         ImGui::Checkbox("Snaplines", &g_State.espLines);
