@@ -10,6 +10,8 @@ import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.InputStreamReader;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -81,6 +83,19 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private int extractPid(String line) {
+        if (line == null) return -1;
+        String trimmed = line.trim();
+        if (trimmed.matches("\\d+")) {
+            return Integer.parseInt(trimmed);
+        }
+        Matcher m = Pattern.compile("^\\S+\\s+(\\d+)").matcher(trimmed);
+        if (m.find()) {
+            return Integer.parseInt(m.group(1));
+        }
+        return -1;
+    }
+
     private String runRootAndInject(String cheatSoPath) {
         StringBuilder sb = new StringBuilder();
         int targetPid = -1;
@@ -93,7 +108,7 @@ public class MainActivity extends AppCompatActivity {
             DataOutputStream os = new DataOutputStream(p.getOutputStream());
             os.writeBytes("id\n");
             os.writeBytes("setenforce 0\n");
-            os.writeBytes("pidof com.b3bl1.standfade || ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $2}' | head -n 1\n");
+            os.writeBytes("ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $1, $2}' | head -n 1\n");
             os.writeBytes("exit\n");
             os.flush();
 
@@ -102,9 +117,9 @@ public class MainActivity extends AppCompatActivity {
             String line;
             while ((line = outR.readLine()) != null) {
                 sb.append(line).append("\n");
-                String trimmed = line.trim();
-                if (trimmed.matches("\\d+")) {
-                    targetPid = Integer.parseInt(trimmed);
+                int parsed = extractPid(line);
+                if (parsed > 0) {
+                    targetPid = parsed;
                 }
             }
             while ((line = errR.readLine()) != null) {
@@ -120,6 +135,7 @@ public class MainActivity extends AppCompatActivity {
             return sb.toString();
         }
 
+        sb.append("Target PID: ").append(targetPid).append("\n");
         try {
             sb.append(runInjector(targetPid, cheatSoPath));
         } catch (Exception e) {
