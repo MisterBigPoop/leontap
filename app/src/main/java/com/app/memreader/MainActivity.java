@@ -57,24 +57,32 @@ public class MainActivity extends AppCompatActivity {
             "/debug_ramdisk/su",
             "/data/adb/ksu/bin/su",
             "/data/adb/ap/bin/su",
+            "/data/adb/magisk/su",
             "/data/local/tmp/su"
         };
         for (String path : candidates) {
             File f = new File(path);
-            if (f.exists() && f.canExecute()) {
+            if (f.exists()) {
                 return path;
             }
         }
-        return "su";
+        return null;
     }
 
     private String executeWithRoot(String cheatSo) {
         StringBuilder sb = new StringBuilder();
         String suBin = findSuBinary();
-        sb.append("Using su: ").append(suBin).append("\n");
+        sb.append("Detected su: ").append(suBin != null ? suBin : "NONE").append("\n");
+        sb.append("PATH: ").append(System.getenv("PATH")).append("\n");
+
+        String rootCmd = "setenforce 0; ps -A | grep -i standfade || echo 'NO_PROCESS'";
         try {
-            Process p = Runtime.getRuntime().exec(new String[]{suBin, "-c",
-                "setenforce 0; ps -A | grep -i standfade || echo 'NO_PROCESS'"});
+            Process p;
+            if (suBin != null) {
+                p = Runtime.getRuntime().exec(new String[]{suBin, "-c", rootCmd});
+            } else {
+                p = Runtime.getRuntime().exec(new String[]{"/system/bin/sh", "-c", "su -c \"" + rootCmd + "\""});
+            }
 
             BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             BufferedReader errReader = new BufferedReader(new InputStreamReader(p.getErrorStream()));
