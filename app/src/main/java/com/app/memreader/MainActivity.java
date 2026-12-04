@@ -84,13 +84,21 @@ public class MainActivity extends AppCompatActivity {
     private int parsePidFromLine(String line) {
         if (line == null) return -1;
         String[] parts = line.trim().split("\\s+");
-        if (parts.length >= 2 && parts[0].matches("\\d+") && parts[1].matches("\\d+")) {
-            return Integer.parseInt(parts[1]);
+        int firstNum = -1;
+        int secondNum = -1;
+
+        for (String part : parts) {
+            if (part.matches("\\d+")) {
+                int val = Integer.parseInt(part);
+                if (firstNum == -1) {
+                    firstNum = val;
+                } else {
+                    secondNum = val;
+                    break;
+                }
+            }
         }
-        if (parts.length == 1 && parts[0].matches("\\d+")) {
-            return Integer.parseInt(parts[0]);
-        }
-        return -1;
+        return (secondNum > 0) ? secondNum : firstNum;
     }
 
     private String runRootAndInject(String cheatSoPath) {
