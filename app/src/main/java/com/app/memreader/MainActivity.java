@@ -9,8 +9,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
@@ -39,26 +37,12 @@ public class MainActivity extends AppCompatActivity {
 
         String nativeDir = getApplicationInfo().nativeLibraryDir;
         String cheatSoPath = nativeDir + "/libcheat.so";
+        String injectorBinPath = nativeDir + "/libinjector_bin.so";
 
         btnInject.setOnClickListener(v -> new Thread(() -> {
-            String out = runInRootShell(cheatSoPath);
+            String out = runInRootShell(cheatSoPath, injectorBinPath);
             runOnUiThread(() -> logView.append("\n" + out));
         }).start());
-    }
-
-    private String extractInjectorBin() throws Exception {
-        File outFile = new File(getFilesDir(), "injector_bin");
-        try (InputStream in = getAssets().open("injector_bin");
-             FileOutputStream fos = new FileOutputStream(outFile)) {
-            byte[] buf = new byte[8192];
-            int len;
-            while ((len = in.read(buf)) > 0) {
-                fos.write(buf, 0, len);
-            }
-            fos.flush();
-        }
-        outFile.setExecutable(true, false);
-        return outFile.getAbsolutePath();
     }
 
     private String findSu() {
@@ -75,10 +59,9 @@ public class MainActivity extends AppCompatActivity {
         return "su";
     }
 
-    private String runInRootShell(String cheatSoPath) {
+    private String runInRootShell(String cheatSoPath, String injectorBinPath) {
         StringBuilder sb = new StringBuilder();
         try {
-            String localBinPath = extractInjectorBin();
             String suBin = findSu();
             Process p = Runtime.getRuntime().exec(new String[]{suBin});
             DataOutputStream os = new DataOutputStream(p.getOutputStream());
@@ -90,7 +73,7 @@ public class MainActivity extends AppCompatActivity {
             os.writeBytes("PID=$(echo \"$PID\" | awk '{print $1}')\n");
             os.writeBytes("echo \"PID=$PID\"\n");
             os.writeBytes("cp \"" + cheatSoPath + "\" /data/local/tmp/libcheat.so && chmod 755 /data/local/tmp/libcheat.so\n");
-            os.writeBytes("cp \"" + localBinPath + "\" /data/local/tmp/injector_bin && chmod 755 /data/local/tmp/injector_bin\n");
+            os.writeBytes("cp \"" + injectorBinPath + "\" /data/local/tmp/injector_bin && chmod 755 /data/local/tmp/injector_bin\n");
             os.writeBytes("if [ -n \"$PID\" ] && [ -x /data/local/tmp/injector_bin ]; then /data/local/tmp/injector_bin \"$PID\" /data/local/tmp/libcheat.so; else echo \"NO_PID_OR_BIN\"; fi\n");
             os.writeBytes("exit\n");
             os.flush();
@@ -102,7 +85,7 @@ public class MainActivity extends AppCompatActivity {
             while ((line = errR.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
             p.waitFor();
         } catch (Exception e) {
-            sb.append("EX: ").append(e.getMessage()).append("\n");
+            sb.append("EX: ").append(e.toString()).append("\n");
         }
         return sb.toString();
     }
