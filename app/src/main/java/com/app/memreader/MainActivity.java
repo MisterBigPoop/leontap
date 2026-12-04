@@ -37,9 +37,10 @@ public class MainActivity extends AppCompatActivity {
 
         String nativeDir = getApplicationInfo().nativeLibraryDir;
         String cheatSoPath = nativeDir + "/libcheat.so";
+        String injectorBinLibPath = nativeDir + "/libinjector_bin.so";
 
         btnInject.setOnClickListener(v -> new Thread(() -> {
-            String out = runInRootShell(cheatSoPath);
+            String out = runInRootShell(cheatSoPath, injectorBinLibPath);
             runOnUiThread(() -> logView.append("\n" + out));
         }).start());
     }
@@ -58,7 +59,7 @@ public class MainActivity extends AppCompatActivity {
         return "su";
     }
 
-    private String runInRootShell(String cheatSoPath) {
+    private String runInRootShell(String cheatSoPath, String injectorBinLibPath) {
         StringBuilder sb = new StringBuilder();
         try {
             String suBin = findSu();
@@ -68,9 +69,11 @@ public class MainActivity extends AppCompatActivity {
             os.writeBytes("id\n");
             os.writeBytes("setenforce 0\n");
             os.writeBytes("[ -e /proc/sys/kernel/yama/ptrace_scope ] && echo 0 > /proc/sys/kernel/yama/ptrace_scope\n");
-            os.writeBytes("PID=$(pidof com.b3bl1.standfade || ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $2}' | head -n 1)\n");
+            os.writeBytes("PID=$(pidof com.b3bl1.standfade || ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $2}')\n");
+            os.writeBytes("PID=$(echo \"$PID\" | awk '{print $1}')\n");
             os.writeBytes("echo \"PID=$PID\"\n");
             os.writeBytes("cp \"" + cheatSoPath + "\" /data/local/tmp/libcheat.so && chmod 755 /data/local/tmp/libcheat.so\n");
+            os.writeBytes("cp \"" + injectorBinLibPath + "\" /data/local/tmp/injector_bin && chmod 755 /data/local/tmp/injector_bin\n");
             os.writeBytes("if [ -n \"$PID\" ] && [ -x /data/local/tmp/injector_bin ]; then /data/local/tmp/injector_bin \"$PID\" /data/local/tmp/libcheat.so; else echo \"NO_PID_OR_BIN\"; fi\n");
             os.writeBytes("exit\n");
             os.flush();
