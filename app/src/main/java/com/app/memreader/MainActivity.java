@@ -13,12 +13,6 @@ import java.io.InputStreamReader;
 
 public class MainActivity extends AppCompatActivity {
 
-    static {
-        System.loadLibrary("injector");
-    }
-
-    public native String runInjector(int pid, String cheatSoPath);
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -41,110 +35,54 @@ public class MainActivity extends AppCompatActivity {
         layout.addView(scroll);
         setContentView(layout);
 
-        String cheatSoPath = getApplicationInfo().nativeLibraryDir + "/libcheat.so";
+        String nativeDir = getApplicationInfo().nativeLibraryDir;
+        String cheatSoPath = nativeDir + "/libcheat.so";
 
         btnInject.setOnClickListener(v -> new Thread(() -> {
-            String out = runRootAndInject(cheatSoPath);
+            String out = runInRootShell(cheatSoPath);
             runOnUiThread(() -> logView.append("\n" + out));
         }).start());
     }
 
     private String findSu() {
         String[] paths = {
-            "/adb/ksu/bin/su",
             "/data/adb/ksu/bin/su",
             "/data/adb/ap/bin/su",
             "/data/adb/magisk/su",
             "/system/bin/su",
-            "/system/xbin/su",
-            "/sbin/su",
-            "/debug_ramdisk/su"
+            "/system/xbin/su"
         };
         for (String p : paths) {
-            File f = new File(p);
-            if (f.exists()) return p;
+            if (new File(p).exists()) return p;
         }
-        return null;
+        return "su";
     }
 
-    private Process startSuProcess(String suPath) throws Exception {
-        if (suPath != null) {
-            return Runtime.getRuntime().exec(new String[]{suPath});
-        }
-        try {
-            return Runtime.getRuntime().exec("su");
-        } catch (Exception e) {
-            return Runtime.getRuntime().exec(new String[]{
-                "/system/bin/sh", "-c",
-                "for b in /data/adb/ksu/bin/su /data/adb/ap/bin/su /data/adb/magisk/su /system/bin/su /system/xbin/su /sbin/su; do [ -x \"$b\" ] && exec \"$b\"; done; exec su"
-            });
-        }
-    }
-
-    private int parsePidFromLine(String line) {
-        if (line == null) return -1;
-        String[] parts = line.trim().split("\\s+");
-        int firstNum = -1;
-        int secondNum = -1;
-
-        for (String part : parts) {
-            if (part.matches("\\d+")) {
-                int val = Integer.parseInt(part);
-                if (firstNum == -1) {
-                    firstNum = val;
-                } else {
-                    secondNum = val;
-                    break;
-                }
-            }
-        }
-        return (secondNum > 0) ? secondNum : firstNum;
-    }
-
-    private String runRootAndInject(String cheatSoPath) {
+    private String runInRootShell(String cheatSoPath) {
         StringBuilder sb = new StringBuilder();
-        int targetPid = -1;
-
         try {
-            String suPath = findSu();
-            sb.append("su: ").append(suPath != null ? suPath : "auto").append("\n");
-
-            Process p = startSuProcess(suPath);
+            String suBin = findSu();
+            Process p = Runtime.getRuntime().exec(new String[]{suBin});
             DataOutputStream os = new DataOutputStream(p.getOutputStream());
+
             os.writeBytes("id\n");
             os.writeBytes("setenforce 0\n");
-            os.writeBytes("ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $1, $2}' | head -n 1\n");
+            os.writeBytes("[ -e /proc/sys/kernel/yama/ptrace_scope ] && echo 0 > /proc/sys/kernel/yama/ptrace_scope\n");
+            os.writeBytes("PID=$(pidof com.b3bl1.standfade || ps -A | grep '[c]om.b3bl1.standfade' | awk '{print $2}' | head -n 1)\n");
+            os.writeBytes("echo \"PID=$PID\"\n");
+            os.writeBytes("cp \"" + cheatSoPath + "\" /data/local/tmp/libcheat.so && chmod 755 /data/local/tmp/libcheat.so\n");
+            os.writeBytes("if [ -n \"$PID\" ] && [ -x /data/local/tmp/injector_bin ]; then /data/local/tmp/injector_bin \"$PID\" /data/local/tmp/libcheat.so; else echo \"NO_PID_OR_BIN\"; fi\n");
             os.writeBytes("exit\n");
             os.flush();
 
             BufferedReader outR = new BufferedReader(new InputStreamReader(p.getInputStream()));
             BufferedReader errR = new BufferedReader(new InputStreamReader(p.getErrorStream()));
             String line;
-            while ((line = outR.readLine()) != null) {
-                sb.append(line).append("\n");
-                int pid = parsePidFromLine(line);
-                if (pid > 0) {
-                    targetPid = pid;
-                }
-            }
-            while ((line = errR.readLine()) != null) {
-                sb.append("ERR: ").append(line).append("\n");
-            }
+            while ((line = outR.readLine()) != null) sb.append(line).append("\n");
+            while ((line = errR.readLine()) != null) sb.append("ERR: ").append(line).append("\n");
             p.waitFor();
         } catch (Exception e) {
-            sb.append("SU_EX: ").append(e.getMessage()).append("\n");
-        }
-
-        if (targetPid <= 0) {
-            sb.append("PID not resolved from root shell.\n");
-            return sb.toString();
-        }
-
-        sb.append("Target PID: ").append(targetPid).append("\n");
-        try {
-            sb.append(runInjector(targetPid, cheatSoPath));
-        } catch (Exception e) {
-            sb.append("JNI_EX: ").append(e.getMessage()).append("\n");
+            sb.append("EX: ").append(e.getMessage()).append("\n");
         }
         return sb.toString();
     }
