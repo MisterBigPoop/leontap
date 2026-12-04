@@ -38,6 +38,6 @@ add_executable(injector_bin
 target_link_libraries(injector_bin ${log-lib})
 
 add_custom_command(TARGET injector_bin POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/../assets"
-    COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:injector_bin>" "${CMAKE_CURRENT_SOURCE_DIR}/../assets/injector_bin"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}"
+    COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:injector_bin>" "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libinjector_bin.so"
 )
