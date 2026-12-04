@@ -31,3 +31,8 @@ add_library(injector SHARED
     injector_main.cpp
 )
 target_link_libraries(injector ${log-lib})
+
+add_executable(injector_bin
+    injector_main.cpp
+)
+target_link_libraries(injector_bin ${log-lib})
