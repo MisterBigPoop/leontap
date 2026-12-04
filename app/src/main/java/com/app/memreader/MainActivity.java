@@ -10,8 +10,6 @@ import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.InputStreamReader;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -83,15 +81,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private int extractPid(String line) {
+    private int parsePidFromLine(String line) {
         if (line == null) return -1;
-        String trimmed = line.trim();
-        if (trimmed.matches("\\d+")) {
-            return Integer.parseInt(trimmed);
+        String[] parts = line.trim().split("\\s+");
+        if (parts.length >= 2 && parts[0].matches("\\d+") && parts[1].matches("\\d+")) {
+            return Integer.parseInt(parts[1]);
         }
-        Matcher m = Pattern.compile("^\\S+\\s+(\\d+)").matcher(trimmed);
-        if (m.find()) {
-            return Integer.parseInt(m.group(1));
+        if (parts.length == 1 && parts[0].matches("\\d+")) {
+            return Integer.parseInt(parts[0]);
         }
         return -1;
     }
@@ -117,9 +114,9 @@ public class MainActivity extends AppCompatActivity {
             String line;
             while ((line = outR.readLine()) != null) {
                 sb.append(line).append("\n");
-                int parsed = extractPid(line);
-                if (parsed > 0) {
-                    targetPid = parsed;
+                int pid = parsePidFromLine(line);
+                if (pid > 0) {
+                    targetPid = pid;
                 }
             }
             while ((line = errR.readLine()) != null) {
