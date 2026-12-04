@@ -172,3 +172,15 @@ Java_com_app_memreader_MainActivity_runInjector(
     env->ReleaseStringUTFChars(jSoPath, soPath);
     return env->NewStringUTF(res.c_str());
 }
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        fprintf(stderr, "Usage: %s <pid> <so_path>\n", argc > 0 ? argv[0] : "injector_bin");
+        return 1;
+    }
+    int pid = atoi(argv[1]);
+    std::string res = RunInjectorCore(pid, argv[2]);
+    printf("%s", res.c_str());
+    fflush(stdout);
+    return 0;
+}
